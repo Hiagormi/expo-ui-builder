@@ -1,0 +1,42 @@
+{
+  "name": "expo-ui-builder",
+  "private": true,
+  "license": "SEE LICENSE IN LICENSE",
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "oxlint src scripts vite.config.ts",
+    "test": "node --import tsx --test scripts/test-asset-inherit.ts scripts/test-asset-matching.ts scripts/test-image-editing.ts scripts/test-project-pages.ts scripts/test-project-zip.ts scripts/test-prototype-navigation.ts scripts/test-roundtrip.ts scripts/test-runtime-edit.ts scripts/test-runtime-images.ts scripts/test-runtime-regressions.ts",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@babel/parser": "^7.29.9",
+    "@babel/standalone": "^7.29.9",
+    "expo-linear-gradient": "^57.0.2",
+    "fflate": "^0.8.3",
+    "html-to-image": "^1.11.13",
+    "lucide-react": "^1.24.0",
+    "prettier": "^3.9.5",
+    "react": "^19.2.7",
+    "react-colorful": "^5.8.0",
+    "react-dom": "^19.2.7",
+    "react-native-svg": "^15.15.5",
+    "react-native-web": "^0.21.3",
+    "react-rnd": "^10.5.3",
+    "three": "^0.186.1",
+    "zustand": "^5.0.14"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.2",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@types/three": "^0.186.0",
+    "@vitejs/plugin-react": "^6.0.3",
+    "oxlint": "^1.71.0",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.2",
+    "vite": "^8.1.1"
+  }
+}

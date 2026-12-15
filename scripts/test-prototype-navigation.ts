@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import { transitionPrototype as step } from '../src/utils/prototypeNavigation';
+const ids = ['a', 'b', 'sheet', 'nested'];
+const initial = [{ pageId: 'a', overlay: false }];
+const b = step(initial, { type: 'navigate', targetPageId: 'b' }, ids);
+assert.deepEqual(step(b, { type: 'back' }, ids), initial);
+const sheet = step(b, { type: 'overlay', targetPageId: 'sheet' }, ids);
+const nested = step(sheet, { type: 'overlay', targetPageId: 'nested' }, ids);
+assert.deepEqual(step(nested, { type: 'close' }, ids), sheet);
+assert.deepEqual(step(sheet, { type: 'close' }, ids), b);
+assert.deepEqual(step(b, { type: 'close' }, ids), b);
+assert.deepEqual(step(initial, { type: 'back' }, ids), initial);
+assert.deepEqual(step(b, { type: 'navigate', targetPageId: 'missing' }, ids), b);
+assert.deepEqual(step(nested, { type: 'navigate', targetPageId: 'a' }, ids), [...b, { pageId: 'a', overlay: false }]);
+assert.deepEqual(initial, [{ pageId: 'a', overlay: false }]);
+console.log('PASS: generic navigation history, nested overlays, close/back, missing targets, immutable state.');
