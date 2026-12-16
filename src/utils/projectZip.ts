@@ -2,9 +2,10 @@ import { strToU8, zipSync } from 'fflate';
 import type { ProjectData } from '../types/editor';
 import { generateTsx } from '../generators/generateTsx';
 import { parse } from '@babel/parser';
+import { screenExtension } from './file';
 import type * as T from '@babel/types';
 
-function imageReferences(source: string): T.StringLiteral[] {
+function imageReferences(source: string, imports: Set<string>): T.StringLiteral[] {
   const references: T.StringLiteral[] = [];
   const walk = (value: unknown) => {
     if (!value || typeof value !== 'object') return;
@@ -12,7 +13,10 @@ function imageReferences(source: string): T.StringLiteral[] {
     const node = value as T.Node;
     const literal = node.type === 'ImportDeclaration' ? node.source
       : node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'require' && node.arguments[0]?.type === 'StringLiteral' ? node.arguments[0] : null;
-    if (literal && /\.(png|jpe?g|webp|gif)$/i.test(literal.value)) references.push(literal);
+    if (literal && /\.(png|jpe?g|webp|gif)$/i.test(literal.value)) {
+      references.push(literal);
+      if (node.type === 'ImportDeclaration') imports.add(literal.value.split('.').at(-1)!);
+    }
     for (const [key, child] of Object.entries(value)) if (!['loc', 'extra', 'comments'].includes(key)) walk(child);
   };
   walk(parse(source, { sourceType: 'module', plugins: ['typescript', 'jsx'] }).program);
@@ -32,6 +36,7 @@ export async function buildProjectZip(project: ProjectData): Promise<Uint8Array>
   const root = safeName(project.name);
   const files: Record<string, Uint8Array> = {};
   const manifest = [];
+  const imageImports = new Set<string>();
   for (const [index, page] of pages.entries()) {
     const pageFile = `${String(index + 1).padStart(2, '0')}_${safeName(page.name)}`;
     const assets: { original: string; path: string }[] = [];
@@ -73,7 +78,7 @@ export async function buildProjectZip(project: ProjectData): Promise<Uint8Array>
     let code: string;
     if (page.runtime) {
       code = page.runtime.source;
-      const references = imageReferences(code);
+      const references = imageReferences(code, imageImports);
       const paths = new Map<string, string>();
       for (const ref of references) {
         if (!paths.has(ref.value)) paths.set(ref.value, await addAsset(page.runtime.assetMap[ref.value], ref.value, true));
@@ -92,23 +97,28 @@ export async function buildProjectZip(project: ProjectData): Promise<Uint8Array>
         element.backgroundAssetName = `buttonAsset${elementIndex + 1}`;
       }
     }
-    code = generateTsx(page.elements.filter(element => !element.hidden), {
-      mode: page.canvas.proportionalScaling ? 'adaptive' : 'fixed',
+    code = generateTsx(page.elements, {
+      mode: page.canvas.responsiveLayout || page.canvas.proportionalScaling ? 'adaptive' : 'fixed',
       baseWidth: page.canvas.baseWidth || page.canvas.width,
       backgroundColor: page.canvas.backgroundColor,
       responsiveLayout: page.canvas.responsiveLayout,
     });
     }
-    const path = `pages/${pageFile}.tsx`;
+    const path = `pages/${pageFile}.${screenExtension(page.runtime?.filename)}`;
     files[`${root}/${path}`] = strToU8(code);
     manifest.push({ name: page.name, path, canvas: page.canvas, assets,
       skippedOnImport: page.imported?.report.skipped ?? [] });
+  }
+  if (imageImports.size) {
+    const types = [...imageImports].map(ext =>
+      `declare module '*.${ext}' { const asset: import('react-native').ImageSourcePropType; export default asset; }`);
+    files[`${root}/pages/images.d.ts`] = strToU8(types.join('\n') + '\n');
   }
   files[`${root}/manifest.json`] = strToU8(JSON.stringify({ project: project.name, pages: manifest }, null, 2));
   files[`${root}/AI接入说明.md`] = strToU8(`# ${project.name} · 前端接入说明
 
 ## 文件内容
-- pages/：每页独立的 React Native TSX。源码页面保留编辑后的源码，只改图片路径；静态画布页面由元素生成。
+- pages/：每页独立的 React Native TSX 或 JSX。若有 images.d.ts，请一起复制到 TypeScript 项目中。源码页面保留编辑后的源码，只改图片路径；静态画布页面由元素生成。
 - assets/：已匹配图片。源码页面按代码引用的名称和目录分组导出，必要时转换格式；TSX 已使用包内相对路径。不同页面分开存放，未使用的素材库图片不进入此 UI 包。
 - manifest.json：页面名称、尺寸、缩放设置、素材对应关系及导入时跳过的内容。
 
@@ -127,7 +137,7 @@ export async function buildProjectZip(project: ProjectData): Promise<Uint8Array>
 ## 范围与依赖
 这是前端 UI 包，不包含业务服务、应用路由配置或自动生成的业务参数接口。
 源码页面使用保存的完整前端源码。静态画布导入时被跳过的内容未被还原，请查看 manifest.json。
-需要 React、React Native；渐变按钮另需 expo-linear-gradient。请复用目标项目已有依赖。
+需要 React 和 React Native。普通渐变按钮用 expo-linear-gradient，票券和切角按钮用 react-native-svg，安全区滚动适配用 react-native-safe-area-context。请按页面 import 安装缺少的依赖，Expo 项目可用 npx expo install 匹配版本。
 JSON 工程备份仍通过编辑器的“备份编辑工程（JSON）”单独导出。
 `);
   return zipSync(files, { level: 0 });

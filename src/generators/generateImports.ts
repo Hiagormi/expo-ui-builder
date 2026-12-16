@@ -16,6 +16,31 @@ export interface ImportOptions {
   adaptive?: boolean;
 }
 
+/** Bindings are local to a screen. Filenames, including apostrophes, stay in string literals. */
+export function prepareElements(elements: CanvasElement[], embedUploads = false): CanvasElement[] {
+  const paths = new Map<string, string | undefined>();
+  function assetPath(path: string, preview?: string) {
+    const conflict = paths.has(path) && paths.get(path) !== preview;
+    if ((embedUploads || conflict) && preview?.startsWith('data:image/')) return preview;
+    if (conflict) throw new Error('同一路径对应多张图片，请使用「导出合集 ZIP」分别打包。');
+    paths.set(path, preview);
+    return path;
+  }
+  return elements.filter(el => !el.hidden).map((el, index) => {
+    const binding = (name: string) => `asset${index + 1}_${name.replace(/[^a-zA-Z0-9_]/g, '_')}`;
+    if (el.type === 'image') {
+      return { ...el, assetName: binding(el.assetName), requirePath: assetPath(el.requirePath, el.previewUrl) };
+    }
+    if (el.type === 'button' && el.backgroundType === 'image') {
+      const path = el.backgroundRequirePath || el.backgroundImageUrl;
+      if (!path && embedUploads) return { ...el, backgroundType: 'solid' as const };
+      if (!path) throw new Error('按钮背景图片缺失，请在「背景」中上传图片后再导出。');
+      return { ...el, backgroundAssetName: binding(el.backgroundAssetName || 'button'), backgroundRequirePath: assetPath(path, el.backgroundImageUrl) };
+    }
+    return el;
+  });
+}
+
 export function collectImports(elements: CanvasElement[], opts?: ImportOptions): ImportSet {
   const imports: ImportSet = {
     react: true,
@@ -40,7 +65,7 @@ export function collectImports(elements: CanvasElement[], opts?: ImportOptions):
       imports.reactNative.add('Pressable');
       const btn = el as ButtonCanvasElement;
       if (btn.shape && btn.shape !== 'rounded' && btn.backgroundType !== 'image') imports.shapedButton = true;
-      if (btn.backgroundType === 'gradient') {
+      if (btn.backgroundType === 'gradient' && (!btn.shape || btn.shape === 'rounded')) {
         imports.linearGradient = true;
       }
       if (btn.backgroundType === 'image') {
@@ -82,11 +107,10 @@ export function renderImports(set: ImportSet): string {
   // 图片 require
   if (set.imageRequires.length) {
     lines.push('// ===== image assets =====');
-    const seen = new Set<string>();
     for (const r of set.imageRequires) {
-      if (seen.has(r.varName)) continue;
-      seen.add(r.varName);
-      lines.push(`const ${r.varName} = require('${r.path}');`);
+      const path = JSON.stringify(r.path);
+      const source = /^(data:image\/|https?:\/\/)/i.test(r.path) ? `{ uri: ${path} }` : `require(${path})`;
+      lines.push(`const ${r.varName} = ${source};`);
     }
   }
 

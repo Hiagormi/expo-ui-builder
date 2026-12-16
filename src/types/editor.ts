@@ -205,6 +205,8 @@ export interface StylePropRange {
 
 /** 一个元素对应的源码样式映射 */
 export interface ElementSourceMap {
+  /** Only literal JSX text can be replaced without changing an expression. */
+  textContent?: { start: number; end: number; value: string };
   /** 主样式名（styles.xxx 中的 xxx） */
   styleKey: string;
   /** 主样式条目内的属性区间（left/top/width/height/...） */

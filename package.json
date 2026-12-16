@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint src scripts vite.config.ts",
-    "test": "node --import tsx --test scripts/test-asset-inherit.ts scripts/test-asset-matching.ts scripts/test-image-editing.ts scripts/test-project-pages.ts scripts/test-project-zip.ts scripts/test-prototype-navigation.ts scripts/test-roundtrip.ts scripts/test-runtime-edit.ts scripts/test-runtime-images.ts scripts/test-runtime-regressions.ts",
+    "test": "node --import tsx --test scripts/test-code-generation.ts scripts/test-asset-inherit.ts scripts/test-asset-matching.ts scripts/test-image-editing.ts scripts/test-project-pages.ts scripts/test-project-zip.ts scripts/test-prototype-navigation.ts scripts/test-roundtrip.ts scripts/test-runtime-edit.ts scripts/test-runtime-images.ts scripts/test-runtime-regressions.ts",
     "preview": "vite preview"
   },
   "dependencies": {

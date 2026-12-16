@@ -24,7 +24,8 @@ export function responsiveJsx(
   elements: CanvasElement[], layout: ResponsiveLayout,
   render: (el: CanvasElement) => string, nameOf: (el: CanvasElement) => string,
 ) {
-  const backgrounds = elements.filter(el => layout.backgroundIds.includes(el.id));
+  const backgrounds = elements.filter(el => layout.backgroundIds.includes(el.id) ||
+    (el.type === 'image' && el.isPageBackground && !layout.surfaceIds.includes(el.id) && !layout.footerIds.includes(el.id)));
   const surfaces = elements.filter(el => layout.surfaceIds.includes(el.id));
   const footer = elements.filter(el => layout.footerIds.includes(el.id));
   const content = elements.filter(el => ![...backgrounds, ...surfaces, ...footer].includes(el));
@@ -34,7 +35,7 @@ export function responsiveJsx(
       const gap = index === 0 && !keepTop ? 0 : Math.max(0, row.top - previous);
       previous = row.bottom;
       const children = row.elements.map(el => {
-        const name = nameOf(el);
+        const name = nameOf(el) + (el.type === 'text' ? 'Box' : '');
         const top = el.y - row.top;
         const textRects = row.elements.filter(e => e.type === 'text').map(e => ({id:e.id,x:e.x,y:e.y-row.top,width:e.width,height:e.height}));
         const rect = {x:el.x,y:top,width:el.width,height:el.height};
@@ -44,14 +45,14 @@ export function responsiveJsx(
         const override = `{ top: s(${top})${offset}${grow ? `, height: 'auto', minHeight: s(${el.height})` : fill ? (el.text ? `, height: Math.max(s(${el.height}), (heights[${JSON.stringify(el.id)}] ?? 0) - s(${top}))` : '') : ''} }`;
         let jsx = render(el).replace(`style={styles.${name}}`, `style={[styles.${name}, ${override}]}`).replace(`          styles.${name},`, `          styles.${name}, ${override},`);
         if (el.type === 'image' && !layout.reflowText) jsx = jsx.replace('resizeMode="stretch"', 'resizeMode="contain"');
-        if (grow) jsx = jsx.replace('<Text', `<Text onLayout={event => report(${JSON.stringify(el.id)}, ${layout.reflowText ? "" : `s(${top}) + `}event.nativeEvent.layout.height)}`).replace(/ numberOfLines=\{\d+\}/g, '');
+        if (grow) jsx = jsx.replace('<Text', `<Text onLayout={event => report(${JSON.stringify(el.id)}, ${layout.reflowText ? "" : `s(${top}) + `}event.nativeEvent.layout.height)}`);
         if (fill && el.text) jsx = jsx.replace('<Text style=', `<Text onLayout={event => report(${JSON.stringify(el.id)}, s(${top}) + event.nativeEvent.layout.height + s(${el.text.length === 1 ? 0 : 16}))} style=`);
         return jsx;
       }).join('\n');
-      return `<FlowRow key=${JSON.stringify('row-' + row.elements[0].id)} minimum={s(${row.bottom - row.top})} rects={${JSON.stringify(row.elements.filter(e => e.type === "text").map(e => ({id:e.id,x:e.x,y:e.y-row.top,width:e.width,height:e.height})))}} reflow={${!!layout.reflowText}} scale={s} gap={s(${gap})}>{(report, rowHeight, heights) => <>${children}</>}</FlowRow>`;
+      return `<FlowRow key={${JSON.stringify('row-' + row.elements[0].id)}} minimum={s(${row.bottom - row.top})} rects={${JSON.stringify(row.elements.filter(e => e.type === "text").map(e => ({id:e.id,x:e.x,y:e.y-row.top,width:e.width,height:e.height})))}} reflow={${!!layout.reflowText}} scale={s} gap={s(${gap})}>{(report, rowHeight, heights) => <>${children}</>}</FlowRow>`;
     }).join('\n');
   };
-  const backgroundJsx = backgrounds.map(el => render(el).replace(`style={styles.${nameOf(el)}}`, 'style={StyleSheet.absoluteFill}').replace(/resizeMode="[^"]+"/, 'resizeMode="cover"')).join('\n');
+  const backgroundJsx = backgrounds.map(el => render(el).replace(`style={styles.${nameOf(el)}}`, `style={[StyleSheet.absoluteFill, { opacity: ${el.opacity} }]}`).replace(/resizeMode="[^"]+"/, 'resizeMode="cover"')).join('\n');
   const surfaceJsx = surfaces.map(el => render(el).replace(`style={styles.${nameOf(el)}}`, `style={[styles.${nameOf(el)}, { top: s(${el.y}), height: 'auto', bottom: 0, width: '100%' }]}`).replace(/resizeMode="[^"]+"/, 'resizeMode="cover"')).join('\n');
   return `${backgroundJsx}
       <View style={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }}>

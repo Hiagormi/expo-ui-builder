@@ -1,4 +1,6 @@
 import InteractionInspector from './InteractionInspector';
+import { fileNameToAssetName, generateRequirePath, isAllowedImageType, readFileAsDataURL } from '../../utils/file';
+import { showToast } from '../common/Toast';
 import { displayElement } from '../../utils/pageBackground';
 import React, { useState } from 'react';
 import { useEditorStore } from '../../store/editorStore';
@@ -318,6 +320,20 @@ function PositionGroup({ el }: { el: CanvasElement }) {
   );
 }
 
+function ImageFile({ label, onLoad }: { label: string; onLoad: (name: string, url: string) => void }) {
+  return <label className="btn-ghost" style={{ display: 'block', textAlign: 'center', cursor: 'pointer' }}>
+    {label}
+    <input type="file" accept=".png,.jpg,.jpeg,.webp" hidden onChange={async event => {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (!file) return;
+      if (!isAllowedImageType(file.name)) return showToast('请选择 PNG、JPG 或 WebP 图片');
+      try { onLoad(file.name, await readFileAsDataURL(file)); }
+      catch { showToast('读取图片失败，请重新选择'); }
+    }} />
+  </label>;
+}
+
 function ButtonInspector({ element }: { element: ButtonCanvasElement }) {
   const { updateElement, pushHistory } = useEditorStore();
   const c = () => pushHistory();
@@ -430,6 +446,13 @@ function ButtonInspector({ element }: { element: ButtonCanvasElement }) {
             onChange={(v) => { c(); apply({ backgroundType: v }); }}
           />
         </div>
+        {element.backgroundType === 'image' && <ImageFile
+          label={element.backgroundImageUrl ? '替换按钮背景图' : '上传按钮背景图'}
+          onLoad={(name, url) => {
+            c();
+            apply({ backgroundImageUrl: url, backgroundAssetName: fileNameToAssetName(name), backgroundRequirePath: generateRequirePath(name) });
+          }}
+        />}
         {element.backgroundType === 'gradient' && (
           <>
             <div className="gradient-preview">
@@ -680,6 +703,10 @@ function ImageInspector({ element }: { element: ImageCanvasElement }) {
     <>
       {!element.isPageBackground && <PositionGroup el={element} />}
       <Group title="图片设置" defaultOpen>
+        <ImageFile label={element.previewUrl ? '替换图片' : '补齐图片'} onLoad={(name, url) => {
+          c();
+          apply({ previewUrl: url, originalFileName: name, assetName: fileNameToAssetName(name), requirePath: generateRequirePath(name) });
+        }} />
         <button className="btn-ghost" onClick={() => fitImageToCanvas(element.id)} style={{ width: '100%', marginBottom: 8 }}>{element.isPageBackground ? '页面背景 · 已自适应' : '一键设为页面背景'}</button>
         <p style={{ fontSize: 11, color: 'var(--ink-3)', lineHeight: 1.6, margin: '0 0 12px' }}>
           自动贴合页面 {canvas.width} × {canvas.height}，切换机型持续生效。等比铺满，多余部分裁切，无需拖动。

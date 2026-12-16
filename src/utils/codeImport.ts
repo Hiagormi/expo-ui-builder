@@ -70,6 +70,12 @@ function extractStyleProps(obj: BabelTypes.ObjectExpression): Map<string, StyleV
 
 /** 识别数字/字符串字面量（含负数一元表达式），返回值与区间 */
 function literalRange(node: BabelTypes.Node): StyleValueRange | null {
+  if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 's' && node.arguments.length === 1) {
+    const arg = node.arguments[0];
+    if (arg.type === 'NumericLiteral' || (arg.type === 'UnaryExpression' && arg.operator === '-' && arg.argument.type === 'NumericLiteral')) {
+      return literalRange(arg); // Keep s(...) intact when applying edits.
+    }
+  }
   if (node.type === 'NumericLiteral') {
     return { value: node.value, start: node.start!, end: node.end!, kind: 'number' };
   }
@@ -130,6 +136,11 @@ export function importCode(source: string): CodeImportResult {
   // 1. 收集 require 映射：const xxx = require('../assets/a.png')
   const requires = new Map<string, string>();
   walk(ast.program, (n) => {
+    if (n.type === 'ImportDeclaration' && /\.(png|jpe?g|webp|gif)$/i.test(n.source.value)) {
+      const binding = n.specifiers.find(item => item.type === 'ImportDefaultSpecifier');
+      if (binding) requires.set(binding.local.name, n.source.value);
+      return;
+    }
     if (n.type !== 'VariableDeclarator') return;
     const init = n.init;
     if (!init || init.type !== 'CallExpression') return;
@@ -182,7 +193,7 @@ export function importCode(source: string): CodeImportResult {
         (entry && !entry.props.has('position'));
       if (isContainer) {
         const kids = directJsxChildren(n);
-        if (kids.length >= 2) {
+        if (kids.length > 0) {
           rootJsx = n;
           rootChildren = kids;
         }
@@ -190,7 +201,7 @@ export function importCode(source: string): CodeImportResult {
     }
   });
   if (!rootJsx) {
-    throw new Error('未找到根容器 View（style={styles.container} 且包含多个子元素）');
+    throw new Error('未找到根容器 View（style={styles.container} 且包含直接子元素）');
   }
 
   // 4. 逐个子元素映射
@@ -201,6 +212,11 @@ export function importCode(source: string): CodeImportResult {
   for (const child of rootChildren) {
     const el = mapJsxElement(child, styleEntries, requires, report);
     if (!el) continue;
+    if (el.element.type !== 'image') {
+      const text = findTag(child, 'Text');
+      const literal = text && literalChild(text);
+      if (literal) el.mapping.textContent = { start: literal.start!, end: literal.end!, value: el.element.text };
+    }
     elements.push({ ...el.element, zIndex: zIndex++ });
     sourceMap[el.element.id] = el.mapping;
     report.importedCount++;
@@ -220,6 +236,7 @@ function styleKeyOf(opening: BabelTypes.JSXOpeningElement): string | null {
     let expr: BabelTypes.Node | null = null;
     if (v.type === 'JSXExpressionContainer') expr = v.expression;
     if (!expr) continue;
+    if (expr.type === 'ArrowFunctionExpression' && expr.body.type === 'ArrayExpression') expr = expr.body;
     // style={styles.xxx}
     if (expr.type === 'MemberExpression' &&
         expr.object.type === 'Identifier' && expr.object.name === 'styles' &&
@@ -250,7 +267,16 @@ function directJsxChildren(el: BabelTypes.JSXElement): BabelTypes.JSXElement[] {
 }
 
 /** 拼接 JSX 文本内容 */
+function literalChild(el: BabelTypes.JSXElement) {
+  const children = el.children.filter(node => node.type !== 'JSXText' || node.value.trim());
+  const node = children[0];
+  if (children.length === 1 && (node.type === 'JSXText' ||
+      (node.type === 'JSXExpressionContainer' && node.expression.type === 'StringLiteral'))) return node;
+}
+
 function jsxTextContent(el: BabelTypes.JSXElement): string {
+  const literal = literalChild(el);
+  if (literal?.type === 'JSXExpressionContainer' && literal.expression.type === 'StringLiteral') return literal.expression.value;
   let text = '';
   const collect = (node: BabelTypes.Node) => {
     if (node.type === 'JSXText') text += node.value;
@@ -275,17 +301,13 @@ function findTag(el: BabelTypes.JSXElement, tag: string): BabelTypes.JSXElement 
   return found;
 }
 
-/** 取 Image 的 source={varName} 变量名 */
-function imageSourceVar(el: BabelTypes.JSXElement): string | null {
-  for (const attr of el.openingElement.attributes) {
-    if (attr.type !== 'JSXAttribute') continue;
-    if (attr.name.name !== 'source') continue;
-    const v = attr.value;
-    if (v && v.type === 'JSXExpressionContainer' && v.expression.type === 'Identifier') {
-      return v.expression.name;
-    }
-  }
-  return null;
+function imageSource(el: BabelTypes.JSXElement, requires: Map<string, string>) {
+  const attr = el.openingElement.attributes.find(a => a.type === 'JSXAttribute' && a.name.name === 'source');
+  if (attr?.type !== 'JSXAttribute' || attr.value?.type !== 'JSXExpressionContainer') return;
+  const expr = attr.value.expression;
+  if (expr.type === 'Identifier') return { name: expr.name, path: requires.get(expr.name) };
+  if (expr.type === 'CallExpression' && expr.callee.type === 'Identifier' && expr.callee.name === 'require' &&
+      expr.arguments[0]?.type === 'StringLiteral') return { name: '', path: expr.arguments[0].value };
 }
 
 /** 取 LinearGradient colors=['#a', '#b'] 字面量 */
@@ -360,8 +382,11 @@ function mapJsxElement(
 
   // 按标签分派
   if (tag === 'Image') {
-    const varName = imageSourceVar(jsx) || '';
-    const path = requires.get(varName) || '';
+    const resize = jsx.openingElement.attributes.find(attr => attr.type === 'JSXAttribute' && attr.name.name === 'resizeMode');
+    const mode = resize?.type === 'JSXAttribute' && resize.value?.type === 'StringLiteral' ? resize.value.value : str(props, 'resizeMode');
+    const source = imageSource(jsx, requires);
+    const varName = source?.name || '';
+    const path = source?.path || '';
     const fileName = path ? path.replace(/^.*[\\/]/, '') : `${varName || 'image'}.png`;
     const el: ImageCanvasElement = {
       ...base,
@@ -371,29 +396,37 @@ function mapJsxElement(
       originalFileName: fileName,
       assetName: varName || 'imageAsset',
       requirePath: path || `../assets/${fileName}`,
-      resizeMode: (str(props, 'resizeMode') as ImageCanvasElement['resizeMode']) || 'contain',
+      resizeMode: (mode as ImageCanvasElement['resizeMode']) || 'contain',
       borderRadius: num(props, 'borderRadius') ?? 0,
       lockAspectRatio: false,
     };
     return { element: el, mapping: { styleKey, ranges } };
   }
 
-  if (tag === 'Text') {
+  // Generated text uses a box for vertical alignment, with typography on the nested Text.
+  const label = tag === 'Text' ? jsx : tag === 'View' && styleKey.endsWith('Box') ? findTag(jsx, 'Text') : null;
+  const labelKey = label && styleKeyOf(label.openingElement);
+  if (label && labelKey && (tag === 'Text' || labelKey + 'Box' === styleKey)) {
+    const props = styleEntries.get(labelKey)?.props ?? new Map<string, StyleValueRange>();
+    const lines = label.openingElement.attributes.find(attr => attr.type === 'JSXAttribute' && attr.name.name === 'numberOfLines');
+    const count = lines?.type === 'JSXAttribute' && lines.value?.type === 'JSXExpressionContainer' ? lines.value.expression : null;
     const el: TextCanvasElement = {
       ...base,
       type: 'text',
-      name: (jsxTextContent(jsx) || '文字').slice(0, 12),
-      text: jsxTextContent(jsx),
+      name: (jsxTextContent(label) || '文字').slice(0, 12),
+      text: jsxTextContent(label),
+      fontFamily: str(props, 'fontFamily'),
       color: str(props, 'color') || '#333333',
       fontSize: num(props, 'fontSize') ?? 14,
-      fontWeight: String(str(props, 'fontWeight') ?? '400'),
+      fontWeight: String(props.get('fontWeight')?.value ?? '400'),
       lineHeight: num(props, 'lineHeight') ?? Math.round((num(props, 'fontSize') ?? 14) * 1.4),
       letterSpacing: num(props, 'letterSpacing') ?? 0,
       textAlign: (str(props, 'textAlign') as 'left' | 'center' | 'right') || 'left',
-      numberOfLines: 0,
+      numberOfLines: count?.type === 'NumericLiteral' ? count.value : 0,
       autoShrink: false,
     };
-    return { element: el, mapping: { styleKey, ranges } };
+    const textRanges = label === jsx ? undefined : [...props].map(([prop, r]) => ({ prop, start: r.start, end: r.end, kind: r.kind }));
+    return { element: el, mapping: { styleKey, ranges, textRanges } };
   }
 
   if (tag === 'Pressable' || tag === 'TouchableOpacity' || tag === 'TouchableHighlight') {
@@ -409,6 +442,8 @@ function mapJsxElement(
     }
     const tp = textEntry?.props;
 
+    const image = findTag(jsx, 'Image');
+    const background = image && imageSource(image, requires);
     const grad = findTag(jsx, 'LinearGradient');
     const colors = grad ? gradientColorsOf(grad) : null;
 
@@ -417,7 +452,9 @@ function mapJsxElement(
       type: 'button',
       name: (textChild ? jsxTextContent(textChild) : '按钮').slice(0, 12),
       text: textChild ? jsxTextContent(textChild) : '按钮',
-      backgroundType: colors ? 'gradient' : 'solid',
+      backgroundType: colors ? 'gradient' : background?.path ? 'image' : 'solid',
+      backgroundRequirePath: background?.path,
+      backgroundAssetName: background?.name || undefined,
       backgroundColor: str(props, 'backgroundColor') || '#9A6DEB',
       gradientColors: colors || ['#B881F5', '#ED87ED'],
       gradientDirection: 'diagonal',
@@ -430,9 +467,9 @@ function mapJsxElement(
       borderColor: str(props, 'borderColor') || '#FFFFFF',
       textColor: (tp && str(tp, 'color')) || '#FFFFFF',
       fontSize: (tp && num(tp, 'fontSize')) ?? 16,
-      fontWeight: String((tp && str(tp, 'fontWeight')) ?? '600'),
+      fontWeight: String(tp?.get('fontWeight')?.value ?? '600'),
       letterSpacing: (tp && num(tp, 'letterSpacing')) ?? 0,
-      textAlign: 'center',
+      textAlign: (tp && str(tp, 'textAlign') as ButtonCanvasElement['textAlign']) || 'center',
       shadowEnabled: props.has('shadowColor'),
       shadowColor: str(props, 'shadowColor') || '#000000',
       shadowOffsetX: 0,
@@ -470,10 +507,10 @@ function mapJsxElement(
     borderColor: str(props, 'borderColor') || '#E3D9F5',
     textColor: (tp && str(tp, 'color')) || '#4A4458',
     fontSize: (tp && num(tp, 'fontSize')) ?? 14,
-    fontWeight: String((tp && str(tp, 'fontWeight')) ?? '500'),
+    fontWeight: String(tp?.get('fontWeight')?.value ?? '500'),
     lineHeight: (tp && num(tp, 'lineHeight')) ?? 20,
     letterSpacing: (tp && num(tp, 'letterSpacing')) ?? 0,
-    textAlign: 'center',
+    textAlign: (tp && str(tp, 'textAlign') as BubbleCanvasElement['textAlign']) || 'center',
     tailDirection: 'none',
     tailSize: 14,
   };

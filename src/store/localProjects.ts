@@ -34,8 +34,9 @@ export async function saveLocalProjects(projects: BuilderProject[]) {
     if (snapshot === entry.snapshot) continue;
     const sources: Record<string, string> = {};
     for (const page of project.pages ?? []) {
-      sources[page.id] = page.runtime?.source ?? generateTsx(page.elements.filter(el => !el.hidden), {
-        mode: page.canvas.proportionalScaling ? 'adaptive' : 'fixed',
+      sources[page.id] = page.runtime?.source ?? generateTsx(page.elements, {
+        embedUploads: true,
+        mode: page.canvas.responsiveLayout || page.canvas.proportionalScaling ? 'adaptive' : 'fixed',
         baseWidth: page.canvas.baseWidth || page.canvas.width,
         backgroundColor: page.canvas.backgroundColor,
         responsiveLayout: page.canvas.responsiveLayout,

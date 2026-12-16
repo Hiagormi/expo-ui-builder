@@ -1,3 +1,8 @@
+/** Plain JavaScript pages must not acquire TypeScript's noImplicitAny checks on export. */
+export function screenExtension(filename = '') {
+  return /\.jsx?$/i.test(filename) ? 'jsx' : 'tsx';
+}
+
 /**
  * 读取 File 对象为 DataURL
  */

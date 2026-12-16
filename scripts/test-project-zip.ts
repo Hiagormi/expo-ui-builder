@@ -23,7 +23,9 @@ test('ZIP contains all pages, collision-free assets, current values and handoff 
   const code = strFromU8(files[codes[0]]);
   parse(code, { sourceType: 'module', plugins: ['typescript', 'jsx'] });
   assert.ok(code.includes('#123456'));
-  for (const match of code.matchAll(/require\('([^']+)'\)/g)) {
+  const requires = [...code.matchAll(/require\(["']([^"']+)["']\)/g)];
+  assert.equal(requires.length, 2);
+  for (const match of requires) {
     const path = decodeURIComponent(new URL(match[1], `https://zip/${codes[0]}`).pathname.slice(1));
     assert.ok(files[path], `asset exists: ${path}`);
     assert.deepEqual([...files[path]], [137,80,78,71,13,10,26,10]);

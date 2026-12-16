@@ -1,3 +1,4 @@
+import { nativeFontWeight } from '../../utils/fontWeight';
 import ImagePreview from '../common/ImagePreview';
 import { buttonShapePath } from '../../utils/buttonShape';
 import React, { useRef } from 'react';
@@ -199,7 +200,7 @@ export function ButtonContent({ element, s = 1 }: { element: ButtonCanvasElement
         </linearGradient></defs>
         <path d={path} fill={element.backgroundType === 'gradient' ? `url(#${gradientId})` : element.backgroundColor} stroke={element.borderColor} strokeWidth={element.borderWidth}/>
       </svg>
-      <span style={{ position: 'relative', color: element.textColor, fontSize: element.fontSize * s, fontWeight: element.fontWeight, letterSpacing: element.letterSpacing * s }}>{element.text}</span>
+      <span style={{ position: 'relative', color: element.textColor, fontSize: element.fontSize * s, fontWeight: nativeFontWeight(element.fontWeight), letterSpacing: element.letterSpacing * s }}>{element.text}</span>
     </div>;
   }
   const dirMap: Record<string, string> = {
@@ -211,7 +212,8 @@ export function ButtonContent({ element, s = 1 }: { element: ButtonCanvasElement
     ? `linear-gradient(${dirMap[element.gradientDirection] || '135deg'}, ${element.gradientColors[0] || '#B881F5'}, ${element.gradientColors[1] || '#ED87ED'})`
     : element.backgroundColor;
 
-  const borderRadius = (element.borderRadius || 24) * s;
+  const borderRadius = element.borderRadius * s;
+  const image = element.backgroundType === 'image' && element.backgroundImageUrl;
 
   // 阴影：把 shadowOpacity 叠进 rgba 的 alpha，与 RN 的 shadow 表现对齐
   const hexToRgb = (hex: string) => {
@@ -229,15 +231,15 @@ export function ButtonContent({ element, s = 1 }: { element: ButtonCanvasElement
   return (
     <div style={{
       width: '100%', height: '100%',
-      background: bg,
+      background: image ? `url(${JSON.stringify(image)}) center / 100% 100% no-repeat` : bg,
       borderRadius,
       boxShadow: shadow,
       border: element.borderWidth > 0 ? `${element.borderWidth * s}px solid ${element.borderColor}` : undefined,
       display: 'flex', alignItems: 'center', justifyContent:
         element.textAlign === 'left' ? 'flex-start' :
         element.textAlign === 'right' ? 'flex-end' : 'center',
-      padding: element.textAlign === 'left' ? '0 12px' : element.textAlign === 'right' ? '0 12px' : 0,
-      color: element.textColor, fontWeight: element.fontWeight,
+      padding: element.textAlign === 'center' ? 0 : `0 ${12 * s}px`,
+      color: element.textColor, fontWeight: nativeFontWeight(element.fontWeight),
       fontSize: element.fontSize * s, letterSpacing: (element.letterSpacing || 0) * s,
       whiteSpace: 'nowrap', overflow: 'hidden',
     }}>
@@ -253,7 +255,7 @@ export function TextContent({ element, s = 1 }: { element: TextCanvasElement; s?
       fontSize: element.fontSize * s,
       fontFamily: element.fontFamily,
       color: element.color,
-      fontWeight: element.fontWeight,
+      fontWeight: nativeFontWeight(element.fontWeight),
       lineHeight: element.lineHeight ? `${element.lineHeight * s}px` : 1.4,
       letterSpacing: (element.letterSpacing || 0) * s,
       width: '100%', height: '100%',
@@ -297,7 +299,7 @@ export function BubbleContent({ element, s = 1 }: { element: BubbleCanvasElement
         element.textAlign === 'left' ? 'flex-start' :
         element.textAlign === 'right' ? 'flex-end' : 'center',
       padding: element.textAlign !== 'center' ? `0 ${12 * s}px` : 0,
-      color: element.textColor, fontWeight: element.fontWeight,
+      color: element.textColor, fontWeight: nativeFontWeight(element.fontWeight),
       fontSize: element.fontSize * s, letterSpacing: (element.letterSpacing || 0) * s,
       lineHeight: element.lineHeight ? `${element.lineHeight * s}px` : undefined,
       overflow: 'visible',

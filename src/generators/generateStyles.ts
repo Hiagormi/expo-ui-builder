@@ -1,3 +1,4 @@
+import { nativeFontWeight } from '../utils/fontWeight';
 import type {
   CanvasElement,
   ImageCanvasElement,
@@ -91,14 +92,8 @@ export function generateStyleEntry(el: CanvasElement, dim: DimWrap = plainDim): 
       lines.push('  overflow: \'hidden\',');
     }
   } else if (el.type === 'text') {
-    const text = el as TextCanvasElement;
-    lines.push(`  color: '${text.color}',`);
-    lines.push(`  fontSize: ${dim(text.fontSize)},`);
-    lines.push(`  fontWeight: '${text.fontWeight}',`);
-    if (text.fontFamily) lines.push(`  fontFamily: ${JSON.stringify(text.fontFamily)},`);
-    lines.push(`  lineHeight: ${dim(text.lineHeight)},`);
-    lines.push(`  letterSpacing: ${dim(text.letterSpacing)},`);
-    lines.push(`  textAlign: '${text.textAlign}',`);
+    lines.push("  justifyContent: 'center',", "  overflow: 'hidden',");
+    return `    ${key}Box: {\n${lines.join('\n')}\n    },\n    ${key}: {\n${generateTextStyle(el, dim)}\n    },`;
   } else if (el.type === 'bubble') {
     const bub = el as BubbleCanvasElement;
     lines.push(`  backgroundColor: '${bub.backgroundColor}',`);
@@ -107,8 +102,7 @@ export function generateStyleEntry(el: CanvasElement, dim: DimWrap = plainDim): 
       lines.push(`  borderWidth: ${dim(bub.borderWidth)},`);
       lines.push(`  borderColor: '${bub.borderColor}',`);
     }
-    // 气泡需要内容居中
-    lines.push('  alignItems: \'center\',');
+    lines.push("  alignItems: 'stretch',");
     lines.push('  justifyContent: \'center\',');
   }
 
@@ -158,7 +152,7 @@ export function generateButtonGradientStyle(btn: ButtonCanvasElement, dim: DimWr
     `    ${name}Gradient: {`,
     '      flex: 1,',
     `      borderRadius: ${dim(btn.borderRadius)},`,
-    '      alignItems: \'center\',',
+    "      alignItems: 'stretch',",
     '      justifyContent: \'center\',',
   ];
   // 边框
@@ -179,9 +173,10 @@ export function generateButtonTextStyle(btn: ButtonCanvasElement, dim: DimWrap =
     `    ${name}Text: {`,
     `      color: '${btn.textColor}',`,
     `      fontSize: ${dim(btn.fontSize)},`,
-    `      fontWeight: '${btn.fontWeight}',`,
+    `      fontWeight: '${nativeFontWeight(btn.fontWeight)}',`,
     `      letterSpacing: ${dim(btn.letterSpacing)},`,
     `      textAlign: '${btn.textAlign}',`,
+    ...(btn.textAlign !== 'center' && (!btn.shape || btn.shape === 'rounded') ? [`      paddingHorizontal: ${dim(12)},`] : []),
     `      textAlignVertical: 'center',`,
     `    },`,
   ];
@@ -195,8 +190,8 @@ export function generateButtonPressedStyle(btn: ButtonCanvasElement): string {
   const name = styleKey(btn as unknown as CanvasElement);
   return [
     `    ${name}Pressed: {`,
-    '      opacity: 0.82,',
-    '      transform: [{ scale: 0.97 }],',
+    `      opacity: ${num(btn.opacity * 0.82)},`,
+    `      transform: [{ rotate: '${num(btn.rotation)}deg' }, { scale: 0.97 }],`,
     `    },`,
   ].join('\n');
 }
@@ -208,20 +203,19 @@ export function generateTextStyle(text: TextCanvasElement, dim: DimWrap = plainD
   const lines = [
     `  color: '${text.color}',`,
     `  fontSize: ${dim(text.fontSize)},`,
-    `  fontWeight: '${text.fontWeight}',`,
+    `  fontWeight: '${nativeFontWeight(text.fontWeight)}',`,
     ...(text.fontFamily ? [`  fontFamily: ${JSON.stringify(text.fontFamily)},`] : []),
     `  lineHeight: ${dim(text.lineHeight)},`,
     `  letterSpacing: ${dim(text.letterSpacing)},`,
     `  textAlign: '${text.textAlign}',`,
   ];
-  if (text.numberOfLines > 0) {
-    lines.push(`  numberOfLines: ${text.numberOfLines},`);
-  }
   return lines.join('\n');
 }
 
 function styleKey(el: CanvasElement): string {
-  return el.id.replace(/[^a-zA-Z0-9]/g, '');
+  // The prefix protects numeric IDs and handler casing. The final separator reserves style suffixes.
+  const id = el.id.replace(/[^a-zA-Z0-9]/gu, ch => '_' + ch.codePointAt(0)!.toString(16) + '_');
+  return `layer_${id}_`;
 }
 
 export function styleName(el: CanvasElement): string {
@@ -257,12 +251,12 @@ export function generateBubbleTextStyle(bub: BubbleCanvasElement, dim: DimWrap =
     `    ${name}Text: {`,
     `      color: '${bub.textColor}',`,
     `      fontSize: ${dim(bub.fontSize)},`,
-    `      fontWeight: '${bub.fontWeight}',`,
+    `      fontWeight: '${nativeFontWeight(bub.fontWeight)}',`,
     `      lineHeight: ${dim(bub.lineHeight)},`,
     `      letterSpacing: ${dim(bub.letterSpacing)},`,
     `      textAlign: '${bub.textAlign}',`,
     `      textAlignVertical: 'center',`,
-    `      paddingHorizontal: ${dim(12)},`,
+    ...(bub.textAlign === 'center' ? [] : [`      paddingHorizontal: ${dim(12)},`]),
     `    },`,
   ];
   return lines.join('\n');

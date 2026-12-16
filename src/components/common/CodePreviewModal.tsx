@@ -1,5 +1,6 @@
 import React from 'react';
 import { useEditorStore } from '../../store/editorStore';
+import { screenExtension } from '../../utils/file';
 import { showToast } from './Toast';
 import { generateTsx } from '../../generators/generateTsx';
 import { writeBackCode } from '../../utils/codeWriteback';
@@ -8,31 +9,24 @@ import type { ExportMode } from '../../types/editor';
 export default function CodePreviewModal() {
   const { elements, canvas, importedCode, runtimePage, setShowCodeModal } = useEditorStore();
   const [mode, setMode] = React.useState<ExportMode>(
-    importedCode ? 'writeback' : 'adaptive',
+    importedCode ? 'writeback' : canvas.responsiveLayout || canvas.proportionalScaling ? 'adaptive' : 'fixed',
   );
 
-  // 写回模式：把画布上的修改补丁回导入源码；生成模式：重新生成
-  const writebackResult = React.useMemo(() => {
-    if (mode !== 'writeback' || !importedCode) return null;
+  const extension = screenExtension(runtimePage?.filename);
+  const { code, error, patchCount } = React.useMemo<{ code: string; error?: string; patchCount?: number }>(() => {
     try {
-      return writeBackCode(importedCode, elements);
-    } catch { return null; }
-  }, [mode, importedCode, elements]);
-
-  const code = React.useMemo(() => {
-    if (runtimePage) return runtimePage.source;
-    if (mode === 'writeback') {
-      return writebackResult?.code ?? '// 无导入源码';
-    }
-    try {
-      return generateTsx(elements, {
+      if (runtimePage) return { code: runtimePage.source };
+      if (mode === 'writeback' && importedCode) return writeBackCode(importedCode, elements);
+      return { code: generateTsx(elements, {
         mode,
-        baseWidth: canvas.baseWidth || 390,
+        baseWidth: canvas.baseWidth || canvas.width,
         backgroundColor: canvas.backgroundColor,
         responsiveLayout: canvas.responsiveLayout,
-      });
-    } catch { return '// Error generating code'; }
-  }, [elements, mode, canvas, writebackResult, runtimePage]);
+      }) };
+    } catch (e) {
+      return { code: '', error: e instanceof Error ? e.message : '生成失败，请检查图层设置。' };
+    }
+  }, [elements, mode, canvas, importedCode, runtimePage]);
 
   const handleCopy = async () => {
     try {
@@ -53,8 +47,9 @@ export default function CodePreviewModal() {
     a.href = URL.createObjectURL(blob);
     const { pages, activePageId } = useEditorStore.getState();
     const pageName = pages.find(page => page.id === activePageId)?.name || 'GeneratedScreen';
-    a.download = `${pageName.replace(/[\\/:*?"<>|]/g, '_')}.tsx`;
+    a.download = `${pageName.replace(/[\\/:*?"<>|]/g, '_')}.${extension}`;
     a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
 
   const highlight = (s: string) => {
@@ -67,23 +62,28 @@ export default function CodePreviewModal() {
       .replace(/(\/\/.*)/g, '<span class="tok-c">$1</span>');
   };
 
-  const imagesInUse = elements.filter(e => e.type === 'image') as any[];
+  const assets = runtimePage ? Object.keys(runtimePage.assetMap) : elements.flatMap(el => {
+    if (el.hidden) return [];
+    if (el.type === 'image') return [el.originalFileName || el.assetName];
+    if (el.type === 'button' && el.backgroundType === 'image' && el.backgroundRequirePath) return [el.backgroundRequirePath];
+    return [];
+  });
 
   return (
     <div className="modal-mask" onClick={(e) => { if (e.target === e.currentTarget) setShowCodeModal(false); }}>
-      <div className="modal">
-        <div className="modal-head">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+      <div className="modal" style={{ width: 'min(980px, 94vw)' }}>
+        <div className="modal-head" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
             <div className="brand">
               <div className="logo" style={{ width: 18, height: 18, fontSize: 10 }}>T</div>
-              <span>GeneratedScreen.tsx</span>
+              <span>{runtimePage?.filename ?? 'GeneratedScreen.tsx'}</span>
             </div>
             {/* 导出模式切换 */}
-            <div className="export-mode" title={mode === 'adaptive'
+            {!runtimePage && <div className="export-mode" title={mode === 'adaptive'
               ? '所有尺寸用 s() 包装，运行时按 屏幕宽/基准宽 等比缩放，任意机型自适应'
               : mode === 'writeback'
-                ? '只替换你修改过的数字/颜色，模板其余代码（imports、事件函数、JSX 结构）原样保留'
-                : '按基准尺寸输出固定像素，布局与编辑器中完全一致'}>
+                ? '只写回可识别的原有样式和静态文字，保留原有事件与结构'
+                : '按设计坐标输出固定像素，不使用安全区和滚动布局'}>
               <div
                 className={'em-item' + (mode === 'fixed' ? ' active' : '')}
                 onClick={() => setMode('fixed')}
@@ -105,36 +105,33 @@ export default function CodePreviewModal() {
                   ✎ 写回源码
                 </div>
               )}
-            </div>
+            </div>}
             <span style={{ color: 'var(--ink-3)', fontSize: 11 }}>
-              {mode === 'adaptive'
+              {runtimePage ? '保留当前页面源码' : mode === 'adaptive'
                 ? `基准 ${canvas.baseWidth || 390} · 任意机型自适应`
                 : mode === 'writeback'
-                  ? (writebackResult
-                    ? `写回你的导入源码 · 本次修改 ${writebackResult.patchCount} 处`
+                  ? (patchCount !== undefined
+                    ? `写回你的导入源码 · 本次修改 ${patchCount} 处`
                     : '写回你的导入源码')
-                  : `固定像素 · 基准 ${canvas.baseWidth || 390}`}
+                  : canvas.responsiveLayout ? '固定像素不包含滚动和固定底部' : `固定像素 · 基准 ${canvas.baseWidth || canvas.width}`}
             </span>
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
-            <button className="btn-ghost" onClick={handleCopy}>复制代码</button>
-            <button className="btn-ghost" onClick={handleDownload}>下载 TSX</button>
+            <button className="btn-ghost" disabled={!!error} onClick={handleCopy}>复制代码</button>
+            <button className="btn-ghost" disabled={!!error} onClick={handleDownload}>下载 {extension.toUpperCase()}</button>
             <button className="btn-ghost" onClick={() => setShowCodeModal(false)}>关闭</button>
           </div>
         </div>
         <div className="modal-body">
-          <pre>
+          {error ? <p role="alert" style={{ padding: '16px 20px', lineHeight: 1.6 }}>{error}</p> : <pre>
             <code dangerouslySetInnerHTML={{ __html: highlight(code) }} />
-          </pre>
+          </pre>}
         </div>
         <div className="modal-foot">
           <span style={{ color: 'var(--ink-3)', fontSize: 11 }}>
-            图片资源清单：{imagesInUse.length > 0
-              ? imagesInUse.map((img: any) => `${img.originalFileName || img.assetName}`).join(', ')
-              : '暂无图片'}。
-            {imagesInUse.length > 0 && (
-              <span style={{ color: 'var(--warn)' }}> 将 png 放置到 <code style={{ fontFamily: "'JetBrains Mono', monospace", background: 'var(--bg-2)', padding: '1px 5px', borderRadius: 3 }}>../assets/</code></span>
-            )}
+            {mode === 'writeback' && !runtimePage
+              ? '仅更新原有样式值与静态文字，保留原始图片路径。图层或素材变动请用固定像素、等比自适应或合集 ZIP。'
+              : assets.length ? `图片资源：${assets.join(', ')}。单页下载需按代码路径放置图片，完整素材请导出合集 ZIP。` : '暂无图片'}
           </span>
         </div>
       </div>

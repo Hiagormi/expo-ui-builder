@@ -9,7 +9,7 @@
 1. 在 local-projects 下创建目录，生成图片直接写入 assets/。
 2. 编写 project.json 的页面和独立元素。previewUrl 使用 `/__local-projects/<目录>/assets/<文件>`；requirePath 使用页面相对图片路径 `../assets/<文件>`。
 3. 刷新编辑器首页，新项目自动出现。进入后可拖拽、改字、改尺寸和替换图片。
-4. 自动保存或点击保存会写回 project.json，并在 pages/<页面ID>.tsx 生成对应 Expo 代码。原有导出合集功能继续可用。
+4. 自动保存或点击保存会写回 project.json，并在 pages/<页面ID>.tsx 生成对应 Expo 代码。磁盘项目中已有的图片文件保留相对路径。在画布上传的图片会以内嵌数据写入本地生成页，便于再次打开。需要独立图片文件时请使用「导出合集 ZIP」。
 
 ## 两种页面
 

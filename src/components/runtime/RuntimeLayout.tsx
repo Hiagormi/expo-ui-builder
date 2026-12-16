@@ -1,3 +1,4 @@
+import { screenExtension } from '../../utils/file';
 import { separateCornerInstances, cornerKey, setCornerGeometry } from '../../utils/cornerInstances';
 import { validateRuntimeSource } from '../../utils/validateRuntimeSource';
 import { useRuntimeHistory } from './useRuntimeHistory';
@@ -534,7 +535,7 @@ export default function RuntimeLayout() {
     const blob = new Blob([source], { type: 'text/plain' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = runtimeFilename.replace(/\.[^.]+$/, '') + '.tsx';
+    a.download = runtimeFilename.replace(/\.[^.]+$/, '') + '.' + screenExtension(runtimeFilename);
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };

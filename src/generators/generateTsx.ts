@@ -9,20 +9,22 @@ import type {
   BubbleCanvasElement,
   ExportMode,
 } from '../types/editor';
-import { collectImports, renderImports } from './generateImports';
+import { collectImports, prepareElements, renderImports } from './generateImports';
 import {
   generateStyleEntry,
   styleName,
   generateTextStyle,
   generateFullButtonStyles,
+  generateButtonTextStyle,
+  generateButtonPressedStyle,
   generateBubbleTextStyle,
   generateBubbleTailStyle,
   plainDim,
   scaleDim,
-  type DimWrap,
 } from './generateStyles';
 
 export interface GenerateOptions {
+  embedUploads?: boolean;
   responsiveLayout?: ResponsiveLayout;
   /** fixed：按基准尺寸输出固定像素；adaptive：运行时按屏幕宽等比缩放 */
   mode?: ExportMode;
@@ -69,11 +71,20 @@ function renderElementJSX(el: CanvasElement): string {
   if (el.type === 'button') {
     const btn = el as ButtonCanvasElement;
     const handler = handlerName(el);
+    const opening = [
+      '      <Pressable',
+      `        onPress={${handler}}`,
+      '        style={({ pressed }) => [',
+      `          styles.${name},`,
+      `          pressed && styles.${name}Pressed,`,
+      '        ]}',
+      '      >',
+    ];
     const path = buttonShapePath(btn);
     if (path) {
-      const gradient = `shape-${btn.id}`;
+      const gradient = `shape-${name}`;
       const colors = btn.gradientColors;
-      return `<Pressable onPress={${handler}} style={({ pressed }) => [styles.${name}, pressed && styles.${name}Pressed]}>
+      return `${opening.join('\n')}
         <Svg width="100%" height="100%" viewBox="0 0 ${btn.width} ${btn.height}" preserveAspectRatio="none" style={StyleSheet.absoluteFill}>
           <Defs><SvgLinearGradient id=${JSON.stringify(gradient)} x1="0" y1="0" x2="${btn.gradientDirection === 'vertical' ? '0' : '1'}" y2="${btn.gradientDirection === 'horizontal' ? '0' : '1'}">
             <Stop offset="0%" stopColor=${JSON.stringify(colors[0] || btn.backgroundColor)}/><Stop offset="100%" stopColor=${JSON.stringify(colors[1] || colors[0] || btn.backgroundColor)}/>
@@ -83,15 +94,7 @@ function renderElementJSX(el: CanvasElement): string {
         <Text style={styles.${name}Text}>${escapeText(btn.text)}</Text>
       </Pressable>`;
     }
-    const inner: string[] = [];
-
-    inner.push(`      <Pressable`);
-    inner.push(`        onPress={${handler}}`);
-    inner.push(`        style={({ pressed }) => [`);
-    inner.push(`          styles.${name},`);
-    inner.push(`          pressed && styles.${name}Pressed,`);
-    inner.push(`        ]}`);
-    inner.push(`      >`);
+    const inner = opening;
 
     if (btn.backgroundType === 'gradient') {
       const { start, end } = gradientStartEnd(btn.gradientDirection);
@@ -129,11 +132,9 @@ function renderElementJSX(el: CanvasElement): string {
   const text = el as TextCanvasElement;
   const textLines = text.numberOfLines > 0 ? ` numberOfLines={${text.numberOfLines}}` : '';
   return [
-    `      <Text`,
-    `        style={styles.${name}}${textLines}`,
-    `      >`,
-    `        ${escapeText(text.text)}`,
-    `      </Text>`,
+    `      <View style={styles.${name}Box}>`,
+    `        <Text style={styles.${name}}${textLines}>${escapeText(text.text)}</Text>`,
+    '      </View>',
   ].join('\n');
 }
 
@@ -152,9 +153,9 @@ export function generateTsx(
 ): string {
   const responsive = opts.mode === 'adaptive' && !!opts.responsiveLayout;
   const adaptive = opts.mode === 'adaptive';
-  elements = [...elements].sort(backgroundFirst);
+  elements = prepareElements(elements, opts.embedUploads).sort(backgroundFirst);
   const baseWidth = opts.baseWidth ?? 390;
-  const dim: DimWrap = adaptive ? scaleDim : plainDim;
+  const dim = adaptive ? scaleDim : plainDim;
 
   const importSet = collectImports(elements, { adaptive });
   if (responsive) importSet.reactNative.add('ScrollView');
@@ -181,14 +182,14 @@ export function generateTsx(
       const btn = el as ButtonCanvasElement;
       if (buttonShapePath(btn)) {
         styleEntries.push(generateStyleEntry({ ...btn, backgroundType: 'solid', backgroundColor: 'transparent', borderWidth: 0, borderRadius: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }, dim));
-        styleEntries.push(...generateButtonTextAndPressed(btn, dim));
+        styleEntries.push(generateButtonTextStyle(btn, dim), generateButtonPressedStyle(btn));
       } else if (btn.backgroundType === 'gradient') {
         // 渐变按钮: 使用完整按钮样式组（outer + gradient + text + pressed）
         styleEntries.push(...generateFullButtonStyles(btn, dim));
       } else {
         // 非渐变按钮: 使用通用样式 + text 样式
         styleEntries.push(generateStyleEntry(el, dim));
-        styleEntries.push(...generateButtonTextAndPressed(el as ButtonCanvasElement, dim));
+        styleEntries.push(generateButtonTextStyle(btn, dim), generateButtonPressedStyle(btn));
       }
     } else if (el.type === 'bubble') {
       // 气泡: 主体 + 文字 + 尾巴
@@ -257,24 +258,6 @@ export function generateTsx(
     '});',
     '',
   ].filter((line) => line !== null).join('\n');
-}
-
-function generateButtonTextAndPressed(btn: ButtonCanvasElement, dim: DimWrap): string[] {
-  const name = styleName(btn as unknown as CanvasElement);
-  return [
-    `    ${name}Text: {`,
-    `      color: '${btn.textColor}',`,
-    `      fontSize: ${dim(btn.fontSize)},`,
-    `      fontWeight: '${btn.fontWeight}',`,
-    `      letterSpacing: ${dim(btn.letterSpacing)},`,
-    `      textAlign: '${btn.textAlign}',`,
-    `      textAlignVertical: 'center',`,
-    `    },`,
-    `    ${name}Pressed: {`,
-    '      opacity: 0.82,',
-    '      transform: [{ scale: 0.97 }],',
-    '    },',
-  ];
 }
 
 // 重导出便于外部使用
